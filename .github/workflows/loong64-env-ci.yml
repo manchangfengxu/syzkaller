@@ -1,0 +1,176 @@
+# Copyright 2026 syzkaller project authors. All rights reserved.
+# Use of this source code is governed by Apache 2 LICENSE that can be found in the LICENSE file.
+
+name: loong64 env CI
+
+on:
+  push:
+    branches:
+      - ci/loong64-env-validation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_NAME: syz-env-loong64-ci
+
+jobs:
+  toolchain:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: syzkaller
+      - name: build environment image
+        run: >-
+          docker build --pull
+          --file syzkaller/.github/loong64-env-ci/Dockerfile
+          --tag "$IMAGE_NAME" syzkaller
+      - name: build Loong64 targets
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE/syzkaller:/syzkaller/gopath/src/github.com/google/syzkaller" \
+            --workdir /syzkaller/gopath/src/github.com/google/syzkaller \
+            --env HOME=/syzkaller \
+            --env GOPATH=/syzkaller/gopath:/gopath \
+            --env GIT_CONFIG_GLOBAL=/tmp/gitconfig \
+            --env CI=true \
+            --env TERM=dumb \
+            "$IMAGE_NAME" -c '
+              set -e
+              git config --global --add safe.directory "$PWD"
+              loongarch64-linux-gnu-gcc --version
+              loongarch64-linux-gnu-g++ --version
+              .github/workflows/run.sh make \
+                TARGETOS=linux TARGETARCH=loong64 TARGETVMARCH=loong64 target manager
+            '
+
+  linux-arch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: syzkaller
+      - name: build environment image
+        run: >-
+          docker build --pull
+          --file syzkaller/.github/loong64-env-ci/Dockerfile
+          --tag "$IMAGE_NAME" syzkaller
+      - name: run Linux architecture presubmit
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE/syzkaller:/syzkaller/gopath/src/github.com/google/syzkaller" \
+            --workdir /syzkaller/gopath/src/github.com/google/syzkaller \
+            --env HOME=/syzkaller \
+            --env GOPATH=/syzkaller/gopath:/gopath \
+            --env GIT_CONFIG_GLOBAL=/tmp/gitconfig \
+            --env CI=true \
+            --env TERM=dumb \
+            "$IMAGE_NAME" -c '
+              set -e
+              git config --global --add safe.directory "$PWD"
+              .github/workflows/run.sh make presubmit_arch_linux
+            '
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: syzkaller
+      - name: build environment image
+        run: >-
+          docker build --pull
+          --file syzkaller/.github/loong64-env-ci/Dockerfile
+          --tag "$IMAGE_NAME" syzkaller
+      - name: run build presubmit
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE/syzkaller:/syzkaller/gopath/src/github.com/google/syzkaller" \
+            --workdir /syzkaller/gopath/src/github.com/google/syzkaller \
+            --env HOME=/syzkaller \
+            --env GOPATH=/syzkaller/gopath:/gopath \
+            --env GIT_CONFIG_GLOBAL=/tmp/gitconfig \
+            --env CI=true \
+            --env GITHUB_ACTIONS=true \
+            --env TERM=dumb \
+            "$IMAGE_NAME" -c '
+              set -e
+              git config --global --add safe.directory "$PWD"
+              .github/workflows/run.sh make presubmit_build
+            '
+
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: syzkaller
+      - name: build environment image
+        run: >-
+          docker build --pull
+          --file syzkaller/.github/loong64-env-ci/Dockerfile
+          --tag "$IMAGE_NAME" syzkaller
+      - name: run race presubmit
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE/syzkaller:/syzkaller/gopath/src/github.com/google/syzkaller" \
+            --workdir /syzkaller/gopath/src/github.com/google/syzkaller \
+            --env HOME=/syzkaller \
+            --env GOPATH=/syzkaller/gopath:/gopath \
+            --env GIT_CONFIG_GLOBAL=/tmp/gitconfig \
+            --env CI=true \
+            --env TERM=dumb \
+            "$IMAGE_NAME" -c '
+              set -e
+              git config --global --add safe.directory "$PWD"
+              .github/workflows/run.sh make presubmit_race
+            '
+
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: syzkaller
+      - name: build environment image
+        run: >-
+          docker build --pull
+          --file syzkaller/.github/loong64-env-ci/Dockerfile
+          --tag "$IMAGE_NAME" syzkaller
+      - name: run dashboard presubmits
+        run: |
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE/syzkaller:/syzkaller/gopath/src/github.com/google/syzkaller" \
+            --workdir /syzkaller/gopath/src/github.com/google/syzkaller \
+            --env HOME=/syzkaller \
+            --env GOPATH=/syzkaller/gopath:/gopath \
+            --env GIT_CONFIG_GLOBAL=/tmp/gitconfig \
+            --env CI=true \
+            --env GITHUB_ACTIONS=true \
+            --env TERM=dumb \
+            "$IMAGE_NAME" -c '
+              set -e
+              git config --global --add safe.directory "$PWD"
+              .github/workflows/run.sh make presubmit_dashboard
+              .github/workflows/run.sh make presubmit_race_dashboard
+            '
