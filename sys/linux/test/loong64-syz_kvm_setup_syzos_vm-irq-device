@@ -1,0 +1,34 @@
+# Copyright 2026 syzkaller project authors. All rights reserved.
+# Use of this source code is governed by Apache 2 LICENSE that can be found in the LICENSE file.
+
+#
+# requires: arch=loong64 -threaded
+#
+# Exercise the bounded LoongArch irqchip helper and one typed level line:
+# PCHPIC pin 0 -> EIOINTC IRQ 0/IP 0/CPU 0 -> guest HWI0.
+# The guest handler clears its delivered GINTC bit; the line deassertion then
+# clears the controller state before ertn resumes the main command stream.
+#
+r0 = openat$kvm(0, &(0x7f0000000000), 0x0, 0x0)
+r1 = ioctl$KVM_CREATE_VM(r0, AUTO, 0x0)
+r2 = syz_kvm_setup_syzos_vm$loong64(r1, &(0x7f0000c00000/0x400000)=nil)
+r3 = syz_kvm_setup_irqchip$loong64(r1)
+r4 = syz_kvm_add_vcpu$loong64(r2, &AUTO={0x0, &AUTO=[@irq_setup={AUTO, AUTO, {0x2, 0x0}}, @uexit={AUTO, AUTO, 0x101}, @uexit={AUTO, AUTO, 0x303}], AUTO}, 0x0, 0x0)
+
+r5 = ioctl$KVM_GET_VCPU_MMAP_SIZE(r0, AUTO)
+r6 = mmap$KVM_VCPU(&(0x7f0000010000/0x4000)=nil, r5, 0x3, 0x1, r4, 0x0)
+
+ioctl$KVM_RUN(r4, AUTO, 0x0)
+syz_kvm_assert_syzos_uexit$loong64(r4, r6, 0x101)
+
+# Raise and observe the typed PCHPIC -> EIOINTC -> HWI0 path.
+#
+ioctl$KVM_IRQ_LINE_STATUS_loong64(r3, AUTO, &AUTO={0x0, 0x1})
+ioctl$KVM_RUN(r4, AUTO, 0x0)
+syz_kvm_assert_syzos_uexit$loong64(r4, r6, 0xfffffffffffffffe)
+
+# Deassert the level and prove ertn resumes without another handler entry.
+#
+ioctl$KVM_IRQ_LINE_STATUS_loong64(r3, AUTO, &AUTO={0x0, 0x0})
+ioctl$KVM_RUN(r4, AUTO, 0x0)
+syz_kvm_assert_syzos_uexit$loong64(r4, r6, 0x303)

@@ -8,14 +8,32 @@ meta arches["loong64"]
 include <uapi/linux/kvm.h>
 include <asm/kvm.h>
 
+resource fd_kvmdev_loong64_ipi[fd_kvmdev]
+resource fd_kvmdev_loong64_eiointc[fd_kvmdev]
+resource fd_kvmdev_loong64_pchpic[fd_kvmdev]
+resource fd_kvmvm_loong64_irqchip[fd_kvmvm]
+
 ioctl$KVM_SET_GUEST_DEBUG_loong64(fd fd_kvmcpu, cmd const[KVM_SET_GUEST_DEBUG], arg ptr[in, kvm_guest_debug[void]])
 ioctl$KVM_SET_DEVICE_ATTR_vcpu_loong64(fd fd_kvmcpu, cmd const[KVM_SET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_vcpu_loong64])
 ioctl$KVM_GET_DEVICE_ATTR_vcpu_loong64(fd fd_kvmcpu, cmd const[KVM_GET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_vcpu_loong64])
 ioctl$KVM_HAS_DEVICE_ATTR_vcpu_loong64(fd fd_kvmcpu, cmd const[KVM_HAS_DEVICE_ATTR], arg ptr[in, kvm_device_attr_vcpu_loong64])
 
+ioctl$KVM_CREATE_DEVICE_loong64_ipi(fd fd_kvmvm, cmd const[KVM_CREATE_DEVICE], arg ptr[inout, kvm_create_device_loong64_ipi])
+ioctl$KVM_CREATE_DEVICE_loong64_eiointc(fd fd_kvmvm, cmd const[KVM_CREATE_DEVICE], arg ptr[inout, kvm_create_device_loong64_eiointc])
+ioctl$KVM_CREATE_DEVICE_loong64_pchpic(fd fd_kvmvm, cmd const[KVM_CREATE_DEVICE], arg ptr[inout, kvm_create_device_loong64_pchpic])
+ioctl$KVM_SET_DEVICE_ATTR_loong64_ipi(fd fd_kvmdev_loong64_ipi, cmd const[KVM_SET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_ipi_set])
+ioctl$KVM_GET_DEVICE_ATTR_loong64_ipi(fd fd_kvmdev_loong64_ipi, cmd const[KVM_GET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_ipi_get])
+ioctl$KVM_SET_DEVICE_ATTR_loong64_eiointc(fd fd_kvmdev_loong64_eiointc, cmd const[KVM_SET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_eiointc_set])
+ioctl$KVM_GET_DEVICE_ATTR_loong64_eiointc(fd fd_kvmdev_loong64_eiointc, cmd const[KVM_GET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_eiointc_get])
+ioctl$KVM_SET_DEVICE_ATTR_loong64_pchpic(fd fd_kvmdev_loong64_pchpic, cmd const[KVM_SET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_pchpic_set])
+ioctl$KVM_GET_DEVICE_ATTR_loong64_pchpic(fd fd_kvmdev_loong64_pchpic, cmd const[KVM_GET_DEVICE_ATTR], arg ptr[in, kvm_device_attr_loong64_pchpic_get])
+ioctl$KVM_IRQ_LINE_loong64(fd fd_kvmvm_loong64_irqchip, cmd const[KVM_IRQ_LINE], arg ptr[in, kvm_irq_level])
+ioctl$KVM_IRQ_LINE_STATUS_loong64(fd fd_kvmvm_loong64_irqchip, cmd const[KVM_IRQ_LINE_STATUS], arg ptr[inout, kvm_irq_level])
+
 syz_kvm_assert_reg$loong64(fd fd_kvmcpu, reg int64, value int64) (no_generate)
 syz_kvm_assert_syzos_kvm_exit$loong64(run kvm_run_ptr, exitcode int64) (no_generate)
 syz_kvm_setup_cpu$loong64(fd fd_kvmvm, cpufd fd_kvmcpu, usermem vma[24], text ptr[in, array[kvm_text_loong64, 1]], ntext len[text], flags const[0], opts ptr[in, array[kvm_setup_opt_loong64, 1]], nopt len[opts])
+syz_kvm_setup_irqchip$loong64(fd fd_kvmvm) fd_kvmvm_loong64_irqchip
 
 # kvm_syz_vm is a VM handler used by syzos-related pseudo-syscalls. It is actually an opaque pointer under the hood.
 resource kvm_syz_vm$loong64[int64]
@@ -60,6 +78,13 @@ syzos_api_csrw$loong64 {
 	value	int64
 }
 
+syzos_api_irq_setup$loong64 {
+	priority	const[2, int64]
+	ack_source	flags[loong64_syzos_irq_ack_source, int64]
+}
+
+loong64_syzos_irq_ack_source = 0, 1
+
 loong64_csr_or_any [
 	valid	flags[loong64_syzos_csr, int64]
 	any	int64
@@ -75,9 +100,207 @@ syzos_api_call$loong64 [
 	iocsr_write	syzos_api$loong64[100, syzos_api_iocsr_write$loong64]
 	csrr		syzos_api$loong64[101, syzos_api_csrr$loong64]
 	csrw		syzos_api$loong64[102, syzos_api_csrw$loong64]
+	irq_setup	syzos_api$loong64[120, syzos_api_irq_setup$loong64]
 ] [varlen]
 
 syz_kvm_assert_syzos_uexit$loong64(cpufd fd_kvmcpu, run kvm_run_ptr, exitcode int64) (no_generate)
+
+kvm_create_device_loong64_ipi {
+	type	const[KVM_DEV_TYPE_LOONGARCH_IPI, int32]	(in)
+	fd	fd_kvmdev_loong64_ipi	(out)
+	flags	const[0, int32]	(in)
+}
+
+kvm_create_device_loong64_eiointc {
+	type	const[KVM_DEV_TYPE_LOONGARCH_EIOINTC, int32]	(in)
+	fd	fd_kvmdev_loong64_eiointc	(out)
+	flags	const[0, int32]	(in)
+}
+
+kvm_create_device_loong64_pchpic {
+	type	const[KVM_DEV_TYPE_LOONGARCH_PCHPIC, int32]	(in)
+	fd	fd_kvmdev_loong64_pchpic	(out)
+	flags	const[0, int32]	(in)
+}
+
+kvm_device_attr_loong64_ipi_set [
+	reg32	kvm_device_attr_loong64_ipi_reg32_set
+	reg64	kvm_device_attr_loong64_ipi_reg64_set
+]
+
+kvm_device_attr_loong64_ipi_get [
+	reg32	kvm_device_attr_loong64_ipi_reg32_get
+	reg64	kvm_device_attr_loong64_ipi_reg64_get
+]
+
+kvm_device_attr_loong64_ipi_reg32_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_IPI_GRP_REGS, int32]
+	attr	flags[loong64_kvm_ipi_reg32_attr, int64]
+	addr	ptr64[in, int32]
+}
+
+kvm_device_attr_loong64_ipi_reg32_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_IPI_GRP_REGS, int32]
+	attr	flags[loong64_kvm_ipi_reg32_attr, int64]
+	addr	ptr64[out, int32]
+}
+
+kvm_device_attr_loong64_ipi_reg64_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_IPI_GRP_REGS, int32]
+	attr	flags[loong64_kvm_ipi_reg64_attr, int64]
+	addr	ptr64[in, int64]
+}
+
+kvm_device_attr_loong64_ipi_reg64_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_IPI_GRP_REGS, int32]
+	attr	flags[loong64_kvm_ipi_reg64_attr, int64]
+	addr	ptr64[out, int64]
+}
+
+loong64_kvm_ipi_reg32_attr = 0x0, 0x4, 0x8, 0xc
+loong64_kvm_ipi_reg64_attr = 0x20, 0x28, 0x30, 0x38
+
+kvm_device_attr_loong64_eiointc_set [
+	init_num_cpu	kvm_device_attr_loong64_eiointc_init_num_cpu
+	init_feature	kvm_device_attr_loong64_eiointc_init_feature
+	load_finished	kvm_device_attr_loong64_eiointc_load_finished
+	reg		kvm_device_attr_loong64_eiointc_reg_set
+	sw_status	kvm_device_attr_loong64_eiointc_sw_status_set
+]
+
+kvm_device_attr_loong64_eiointc_get [
+	reg		kvm_device_attr_loong64_eiointc_reg_get
+	sw_status	kvm_device_attr_loong64_eiointc_sw_status_get
+]
+
+kvm_device_attr_loong64_eiointc_init_num_cpu {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_CTRL, int32]
+	attr	const[KVM_DEV_LOONGARCH_EXTIOI_CTRL_INIT_NUM_CPU, int64]
+	addr	ptr64[in, int32[1:4]]
+}
+
+kvm_device_attr_loong64_eiointc_init_feature {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_CTRL, int32]
+	attr	const[KVM_DEV_LOONGARCH_EXTIOI_CTRL_INIT_FEATURE, int64]
+	addr	ptr64[in, int32]
+}
+
+kvm_device_attr_loong64_eiointc_load_finished {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_CTRL, int32]
+	attr	const[KVM_DEV_LOONGARCH_EXTIOI_CTRL_LOAD_FINISHED, int64]
+	addr	const[0, int64]
+}
+
+kvm_device_attr_loong64_eiointc_reg_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_REGS, int32]
+	attr	loong64_kvm_eiointc_reg_attr
+	addr	ptr64[in, int32]
+}
+
+kvm_device_attr_loong64_eiointc_reg_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_REGS, int32]
+	attr	loong64_kvm_eiointc_reg_attr
+	addr	ptr64[out, int32]
+}
+
+loong64_kvm_eiointc_reg_attr [
+	nodetype	int64[0xa0:0xbc, 4]
+	ipmap		int64[0xc0:0xc4, 4]
+	enable		int64[0x200:0x21c, 4]
+	bounce		int64[0x280:0x29c, 4]
+	isr		int64[0x300:0x31c, 4]
+	coreisr_cpu0	int64[0x400:0x41c, 4]
+	coremap		int64[0x800:0x8fc, 4]
+]
+
+kvm_device_attr_loong64_eiointc_sw_status_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_SW_STATUS, int32]
+	attr	const[KVM_DEV_LOONGARCH_EXTIOI_SW_STATUS_STATE, int64]
+	addr	ptr64[in, int32]
+}
+
+kvm_device_attr_loong64_eiointc_sw_status_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_EXTIOI_GRP_SW_STATUS, int32]
+	attr	flags[loong64_kvm_eiointc_status_attr, int64]
+	addr	ptr64[out, int32]
+}
+
+loong64_kvm_eiointc_status_attr = KVM_DEV_LOONGARCH_EXTIOI_SW_STATUS_NUM_CPU, KVM_DEV_LOONGARCH_EXTIOI_SW_STATUS_FEATURE, KVM_DEV_LOONGARCH_EXTIOI_SW_STATUS_STATE
+
+kvm_device_attr_loong64_pchpic_set [
+	init	kvm_device_attr_loong64_pchpic_init
+	reg64	kvm_device_attr_loong64_pchpic_reg64_set
+	route	kvm_device_attr_loong64_pchpic_route_set
+	vector	kvm_device_attr_loong64_pchpic_vector_set
+]
+
+kvm_device_attr_loong64_pchpic_get [
+	reg64	kvm_device_attr_loong64_pchpic_reg64_get
+	route	kvm_device_attr_loong64_pchpic_route_get
+	vector	kvm_device_attr_loong64_pchpic_vector_get
+]
+
+kvm_device_attr_loong64_pchpic_init {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_CTRL, int32]
+	attr	const[KVM_DEV_LOONGARCH_PCH_PIC_CTRL_INIT, int64]
+	addr	ptr64[in, int64]
+}
+
+kvm_device_attr_loong64_pchpic_reg64_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	flags[loong64_kvm_pchpic_reg64_attr, int64]
+	addr	ptr64[in, int64]
+}
+
+kvm_device_attr_loong64_pchpic_reg64_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	flags[loong64_kvm_pchpic_reg64_attr, int64]
+	addr	ptr64[out, int64]
+}
+
+loong64_kvm_pchpic_reg64_attr = 0x20, 0x40, 0x60, 0xc0, 0xe0, 0x380, 0x3a0, 0x3e0
+
+kvm_device_attr_loong64_pchpic_route_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	int64[0x100:0x13f]
+	addr	ptr64[in, int8]
+}
+
+kvm_device_attr_loong64_pchpic_route_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	int64[0x100:0x13f]
+	addr	ptr64[out, int8]
+}
+
+kvm_device_attr_loong64_pchpic_vector_set {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	int64[0x200:0x23f]
+	addr	ptr64[in, int8]
+}
+
+kvm_device_attr_loong64_pchpic_vector_get {
+	flags	const[0, int32]
+	group	const[KVM_DEV_LOONGARCH_PCH_PIC_GRP_REGS, int32]
+	attr	int64[0x200:0x23f]
+	addr	ptr64[out, int8]
+}
 
 kvm_device_attr_vcpu_loong64 [
 	cpucfg_feature	kvm_vcpu_attr_loong64_cpucfg_feature

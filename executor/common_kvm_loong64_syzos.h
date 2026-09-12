@@ -5,7 +5,8 @@
 #define EXECUTOR_COMMON_KVM_LOONG64_SYZOS_H
 
 // Guest code running inside Loong64 KVM.
-// This slice implements UEXIT, CODE, IOCSR_WRITE, CSRR, and CSRW.
+// This slice implements UEXIT, CODE, IOCSR_WRITE, CSRR, CSRW, and a bounded
+// guest IRQ sink.
 
 #include <linux/kvm.h>
 
@@ -19,6 +20,7 @@ typedef enum {
 	SYZOS_API_IOCSR_WRITE = 100,
 	SYZOS_API_CSRR = 101,
 	SYZOS_API_CSRW = 102,
+	SYZOS_API_IRQ_SETUP = 120,
 	SYZOS_API_STOP, // Must be the last one
 } syzos_api_id;
 
@@ -27,12 +29,67 @@ struct api_call_code {
 	uint32 insns[];
 };
 
+struct loong64_syzos_irq_state {
+	uint64 handler;
+	uint64 ack_source;
+};
+
 GUEST_CODE static void guest_uexit(uint64 exit_code);
 GUEST_CODE static void guest_execute_code(uint32* insns, uint64 size);
 GUEST_CODE static void guest_iocsr_write(uint64 addr, uint64 value);
 GUEST_CODE static void guest_handle_csrr(uint64 cpu, uint32 csr);
 GUEST_CODE static void guest_handle_csrw(uint64 cpu, uint32 csr, uint64 value);
+GUEST_CODE static void guest_handle_irq_setup(uint64 cpu, struct api_call_2* cmd);
 GUEST_CODE static void sync_guest_insns(void);
+
+// The handler is placed at the vector selected by guest_handle_irq_setup().
+// Host code resolves its copied guest address and initializes each VCPU state.
+#ifdef __cplusplus
+extern "C" {
+#endif
+GUEST_CODE void loong64_syzos_irq_handler(void);
+#ifdef __cplusplus
+}
+#endif
+
+#define LOONG64_SYZOS_STRINGIFY_INNER(value) #value
+#define LOONG64_SYZOS_STRINGIFY(value) LOONG64_SYZOS_STRINGIFY_INNER(value)
+
+// clang-format off
+__asm__(
+	".pushsection guest,\"ax\",@progbits\n"
+	".balign 32\n"
+	".global loong64_syzos_irq_handler\n"
+	"loong64_syzos_irq_handler:\n"
+	"addi.d $sp, $sp, -32\n"
+	"st.d $t0, $sp, 0\n"
+	"st.d $t1, $sp, 8\n"
+	"st.d $t2, $sp, 16\n"
+	"st.d $t3, $sp, 24\n"
+	"li.d $t0, " LOONG64_SYZOS_STRINGIFY(LOONG64_ADDR_IRQ_STATE) "\n"
+	"slli.d $t1, $r2, 4\n"
+	"add.d $t0, $t0, $t1\n"
+	"ld.d $t1, $t0, 8\n"
+	"addi.d $t2, $zero, 1\n"
+	"bne $t1, $t2, 1f\n"
+	"addi.d $t3, $zero, 1\n"
+	"lu12i.w $t2, 1\n"
+	"ori $t2, $t2, 0xc\n"
+	"iocsrwr.w $t3, $t2\n"
+	"1:\n"
+	// ESTAT writes update KVM's guest GINTC bits, clearing the delivered HWI.
+	"csrwr $zero, 0x5\n"
+	"li.d $t2, " LOONG64_SYZOS_STRINGIFY(LOONG64_ADDR_UEXIT) "\n"
+	"addi.d $t3, $zero, -2\n"
+	"st.d $t3, $t2, 0\n"
+	"ld.d $t0, $sp, 0\n"
+	"ld.d $t1, $sp, 8\n"
+	"ld.d $t2, $sp, 16\n"
+	"ld.d $t3, $sp, 24\n"
+	"addi.d $sp, $sp, 32\n"
+	"ertn\n"
+	".popsection\n");
+// clang-format on
 
 // Main guest function that interprets the host-provided API command stream.
 // Use if-statements rather than switch to avoid jump tables that need data
@@ -80,6 +137,11 @@ guest_main(uint64 size, uint64 cpu)
 				return;
 			struct api_call_2* ccmd = (struct api_call_2*)cmd;
 			guest_handle_csrw(cpu, (uint32)ccmd->args[0], ccmd->args[1]);
+		} else if (call == SYZOS_API_IRQ_SETUP) {
+			if (cmd_size < sizeof(struct api_call_2))
+				return;
+			struct api_call_2* ccmd = (struct api_call_2*)cmd;
+			guest_handle_irq_setup(cpu, ccmd);
 		}
 		addr += cmd_size;
 		size -= cmd_size;
@@ -132,7 +194,7 @@ GUEST_CODE static noinline void guest_handle_csrr(uint64 cpu, uint32 csr)
 	insns[0] = ENCODE_CSR_INSN(LOONG64_OPCODE_CSRRD, csr, LOONG64_SYZOS_REG_A0);
 	insns[1] = LOONG64_OPCODE_RET;
 	sync_guest_insns();
-	uint64 (*fn)() = (uint64 (*)())insns;
+	uint64 (*fn)() = (uint64(*)())insns;
 	(void)fn();
 }
 
@@ -145,6 +207,29 @@ GUEST_CODE static noinline void guest_handle_csrw(uint64 cpu, uint32 csr, uint64
 	sync_guest_insns();
 	void (*fn)(uint64) = (void (*)(uint64))insns;
 	fn(value);
+}
+
+GUEST_CODE static noinline void guest_handle_irq_setup(uint64 cpu, struct api_call_2* cmd)
+{
+	const uint64 priority = cmd->args[0];
+	const uint64 ack_source = cmd->args[1];
+	if (cpu >= KVM_MAX_VCPU || priority != 2 || ack_source > 1)
+		return;
+
+	volatile struct loong64_syzos_irq_state* state =
+	    (volatile struct loong64_syzos_irq_state*)(LOONG64_ADDR_IRQ_STATE +
+						       cpu * sizeof(struct loong64_syzos_irq_state));
+	const uint64 handler = state->handler;
+	const uint64 vector_offset = (64 + priority) * 32;
+	if (handler <= vector_offset)
+		return;
+	state->ack_source = ack_source;
+	asm volatile("dbar 0" ::: "memory");
+
+	// ECFG.VS=3 gives 32-byte vectors; HWI0 is interrupt priority 2.
+	guest_handle_csrw(cpu, 0xc, handler - vector_offset);
+	guest_handle_csrw(cpu, 0x4, (UINT64_C(3) << 16) | (UINT64_C(1) << priority));
+	guest_handle_csrw(cpu, 0x0, (UINT64_C(1) << 3) | (UINT64_C(1) << 2));
 }
 
 #endif // EXECUTOR_COMMON_KVM_LOONG64_SYZOS_H

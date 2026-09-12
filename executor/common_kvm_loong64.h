@@ -12,11 +12,12 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <unistd.h>
 
 #include "common_kvm.h"
 #include "kvm.h"
 
-#if SYZ_EXECUTOR || __NR_syz_kvm_setup_cpu || __NR_syz_kvm_setup_syzos_vm || __NR_syz_kvm_add_vcpu
+#if SYZ_EXECUTOR || __NR_syz_kvm_setup_cpu || __NR_syz_kvm_setup_syzos_vm || __NR_syz_kvm_add_vcpu || __NR_syz_kvm_setup_irqchip
 #include "common_kvm_loong64_syzos.h"
 #endif
 
@@ -67,6 +68,135 @@ static long syz_kvm_assert_reg(volatile long a0, volatile long a1, volatile long
 		return -1;
 	}
 	return 0;
+}
+#endif
+
+#if SYZ_EXECUTOR || __NR_syz_kvm_setup_irqchip
+
+// LoongArch device and attribute values are private to the architecture UAPI.
+// Keep executor-side names separate so an older host compiler header can build
+// generated csource without redefining public macros.
+#define LOONG64_KVM_DEV_TYPE_IPI 12
+#define LOONG64_KVM_DEV_TYPE_EIOINTC 13
+#define LOONG64_KVM_DEV_TYPE_PCHPIC 14
+#define LOONG64_KVM_EXTIOI_GRP_REGS 0x40000002
+#define LOONG64_KVM_EXTIOI_GRP_CTRL 0x40000004
+#define LOONG64_KVM_EXTIOI_CTRL_INIT_NUM_CPU 0
+#define LOONG64_KVM_EXTIOI_CTRL_INIT_FEATURE 1
+#define LOONG64_KVM_EXTIOI_CTRL_LOAD_FINISHED 3
+#define LOONG64_KVM_PCHPIC_GRP_REGS 0x40000005
+#define LOONG64_KVM_PCHPIC_GRP_CTRL 0x40000006
+#define LOONG64_KVM_PCHPIC_CTRL_INIT 0
+
+static int loong64_kvm_create_device(int vmfd, uint32 type)
+{
+	struct kvm_create_device create_dev = {
+	    .type = type,
+		.fd = (uint32)-1,
+	    .flags = 0,
+	};
+	if (ioctl(vmfd, KVM_CREATE_DEVICE, &create_dev) == -1)
+		return -1;
+	return (int)create_dev.fd;
+}
+
+static int loong64_kvm_set_device_attr(int devfd, uint32 group, uint64 attr,
+				       const void* value)
+{
+	struct kvm_device_attr device_attr = {
+	    .flags = 0,
+	    .group = group,
+	    .attr = attr,
+		.addr = (uint64)(uintptr_t)value,
+	};
+	return ioctl(devfd, KVM_SET_DEVICE_ATTR, &device_attr);
+}
+
+// Create all three LoongArch controllers and configure one deterministic
+// PCHPIC pin 0 -> EIOINTC IRQ 0 -> guest HWI0 route. The duplicate VM fd
+// carries the resource dependency for typed IRQ line ioctls.
+// syz_kvm_setup_irqchip$loong64(fd fd_kvmvm) fd_kvmvm_loong64_irqchip
+static long syz_kvm_setup_irqchip(volatile long a0)
+{
+	const int vmfd = (int)a0;
+	int ipifd = -1;
+	int eiofd = -1;
+	int pchfd = -1;
+	int irq_vmfd = -1;
+	int saved_errno;
+	uint32 value32;
+	uint64 value64;
+
+	ipifd = loong64_kvm_create_device(vmfd, LOONG64_KVM_DEV_TYPE_IPI);
+	if (ipifd < 0)
+		goto fail;
+	eiofd = loong64_kvm_create_device(vmfd, LOONG64_KVM_DEV_TYPE_EIOINTC);
+	if (eiofd < 0)
+		goto fail;
+	pchfd = loong64_kvm_create_device(vmfd, LOONG64_KVM_DEV_TYPE_PCHPIC);
+	if (pchfd < 0)
+		goto fail;
+
+	value32 = 1;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_CTRL,
+					LOONG64_KVM_EXTIOI_CTRL_INIT_NUM_CPU, &value32))
+		goto fail;
+	value32 = 0;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_CTRL,
+					LOONG64_KVM_EXTIOI_CTRL_INIT_FEATURE, &value32))
+		goto fail;
+	// Feature bits are disabled, so each byte value 1 selects IP 0 and CPU 0.
+	value32 = 0x01010101;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_REGS,
+					0xc0, &value32))
+		goto fail;
+	value32 = 1;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_REGS,
+					0x200, &value32))
+		goto fail;
+	value32 = 0x01010101;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_REGS,
+					0x800, &value32))
+		goto fail;
+	if (loong64_kvm_set_device_attr(eiofd, LOONG64_KVM_EXTIOI_GRP_CTRL,
+					LOONG64_KVM_EXTIOI_CTRL_LOAD_FINISHED, NULL))
+		goto fail;
+
+	value64 = 0x1fe00000;
+	if (loong64_kvm_set_device_attr(pchfd, LOONG64_KVM_PCHPIC_GRP_CTRL,
+					LOONG64_KVM_PCHPIC_CTRL_INIT, &value64))
+		goto fail;
+	value64 = ~UINT64_C(1);
+	if (loong64_kvm_set_device_attr(pchfd, LOONG64_KVM_PCHPIC_GRP_REGS,
+					0x20, &value64))
+		goto fail;
+	value64 = 0;
+	if (loong64_kvm_set_device_attr(pchfd, LOONG64_KVM_PCHPIC_GRP_REGS,
+					0x60, &value64))
+		goto fail;
+	value64 = 0;
+	if (loong64_kvm_set_device_attr(pchfd, LOONG64_KVM_PCHPIC_GRP_REGS,
+					0x200, &value64))
+		goto fail;
+
+	irq_vmfd = dup(vmfd);
+	if (irq_vmfd < 0)
+		goto fail;
+	close(pchfd);
+	close(eiofd);
+	close(ipifd);
+	return irq_vmfd;
+
+fail:
+	saved_errno = errno;
+	if (pchfd >= 0)
+		close(pchfd);
+	if (eiofd >= 0)
+		close(eiofd);
+	if (ipifd >= 0)
+		close(ipifd);
+	errno = saved_errno;
+	return -1;
 }
 #endif
 
@@ -141,6 +271,7 @@ struct kvm_syz_vm {
 #endif
 
 #if SYZ_EXECUTOR || __NR_syz_kvm_setup_syzos_vm
+#define MEM_REGION_FLAG_IRQ_STATE (1 << 4)
 struct addr_size {
 	void* addr;
 	size_t size;
@@ -205,8 +336,8 @@ static const struct mem_region syzos_mem_regions[] = {
     {LOONG64_ADDR_USER_CODE, KVM_MAX_VCPU, MEM_REGION_FLAG_READONLY | MEM_REGION_FLAG_USER_CODE},
     // Executor guest code.
     {SYZOS_ADDR_EXECUTOR_CODE, 4, MEM_REGION_FLAG_READONLY | MEM_REGION_FLAG_EXECUTOR_CODE},
-    // Scratch memory reserved for later CODE API use.
-    {LOONG64_ADDR_SCRATCH_CODE, 1, 0},
+    // Scratch memory for generated instructions and per-VCPU IRQ state.
+    {LOONG64_ADDR_SCRATCH_CODE, 1, MEM_REGION_FLAG_IRQ_STATE},
     // Stack pages (one per VCPU).
     {LOONG64_ADDR_STACK_BASE, KVM_MAX_VCPU, 0},
 };
@@ -233,6 +364,18 @@ static int setup_vm(int vmfd, void* host_mem, size_t total_pages, void** user_te
 		if (r->flags & MEM_REGION_FLAG_EXECUTOR_CODE) {
 			size_t syzos_size = install_syzos_code(next.addr, next.size);
 			validate_guest_code(next.addr, syzos_size);
+		}
+		if (r->flags & MEM_REGION_FLAG_IRQ_STATE) {
+			const size_t state_offset = LOONG64_ADDR_IRQ_STATE - LOONG64_ADDR_SCRATCH_CODE;
+			const size_t state_size = KVM_MAX_VCPU * sizeof(struct loong64_syzos_irq_state);
+			if (state_offset + state_size > next.size)
+				fail("SYZOS IRQ state exceeds scratch memory");
+			struct loong64_syzos_irq_state* states =
+			    (struct loong64_syzos_irq_state*)((char*)next.addr + state_offset);
+			for (int cpu = 0; cpu < KVM_MAX_VCPU; cpu++) {
+				states[cpu].handler = executor_fn_guest_addr(loong64_syzos_irq_handler);
+				states[cpu].ack_source = 0;
+			}
 		}
 		if (vm_set_user_memory_region(vmfd, slot++, flags, r->gpa, next.size,
 					      (uintptr_t)next.addr))

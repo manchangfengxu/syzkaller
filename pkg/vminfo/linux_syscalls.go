@@ -80,6 +80,7 @@ var linuxSyscallChecks = map[string]func(*checkContext, *prog.Syscall) string{
 	"syz_usb_ep_write":              linuxCheckUSBEmulation,
 	"syz_usb_ep_read":               linuxCheckUSBEmulation,
 	"syz_kvm_setup_cpu":             linuxSyzKvmSupported,
+	"syz_kvm_setup_irqchip":         linuxSyzKvmSupported,
 	"syz_kvm_vgic_v3_setup":         linuxSyzSupportedOnArm64,
 	"syz_kvm_setup_syzos_vm":        linuxSyzKvmSupported,
 	"syz_kvm_add_vcpu":              linuxSyzKvmSupported,
@@ -213,7 +214,7 @@ func linuxSyzKvmSupported(ctx *checkContext, call *prog.Syscall) string {
 		if ctx.target.Arch == targets.RiscV64 {
 			return ""
 		}
-	case "syz_kvm_setup_cpu$loong64", "syz_kvm_assert_reg$loong64", "syz_kvm_assert_syzos_kvm_exit$loong64",
+	case "syz_kvm_setup_cpu$loong64", "syz_kvm_setup_irqchip$loong64", "syz_kvm_assert_reg$loong64", "syz_kvm_assert_syzos_kvm_exit$loong64",
 		"syz_kvm_setup_syzos_vm$loong64", "syz_kvm_add_vcpu$loong64", "syz_kvm_assert_syzos_uexit$loong64":
 		if ctx.target.Arch == targets.Loong64 {
 			return ""
