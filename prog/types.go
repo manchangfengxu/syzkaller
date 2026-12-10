@@ -655,6 +655,7 @@ const (
 	TextArm64
 	TextPpc64
 	TextRiscv64
+	TextLoong64
 )
 
 type BufferType struct {

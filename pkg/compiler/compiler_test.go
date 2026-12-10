@@ -57,6 +57,22 @@ func TestCompileAll(t *testing.T) {
 	}
 }
 
+func TestLoong64TextType(t *testing.T) {
+	const input = `
+foo$loong64(a ptr[in, text[loong64]])
+`
+	eh := func(pos ast.Pos, msg string) {
+		t.Errorf("%v: %v", pos, msg)
+	}
+	desc := ast.Parse([]byte(input), "loong64-text", eh)
+	if desc == nil {
+		t.Fatal("failed to parse")
+	}
+	if Compile(desc, nil, targets.List[targets.Linux][targets.Loong64], eh) == nil {
+		t.Fatal("failed to compile text[loong64]")
+	}
+}
+
 func TestData(t *testing.T) {
 	t.Parallel()
 	// Compile the canned descriptions in testdata and match expected errors.

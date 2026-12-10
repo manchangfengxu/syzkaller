@@ -639,7 +639,7 @@ var typeText = &typeDesc{
 
 var typeArgTextType = &typeArg{
 	Kind:  kindIdent,
-	Names: []string{"target", "x86_real", "x86_16", "x86_32", "x86_64", "arm64", "ppc64", "riscv64"},
+	Names: []string{"target", "x86_real", "x86_16", "x86_32", "x86_64", "arm64", "ppc64", "riscv64", "loong64"},
 }
 
 func genTextType(t *ast.Type) prog.TextKind {
@@ -660,6 +660,8 @@ func genTextType(t *ast.Type) prog.TextKind {
 		return prog.TextPpc64
 	case "riscv64":
 		return prog.TextRiscv64
+	case "loong64":
+		return prog.TextLoong64
 	default:
 		panic(fmt.Sprintf("unknown text type %q", t.Ident))
 	}

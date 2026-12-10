@@ -560,6 +560,11 @@ func createTargetIfuzzConfig(target *Target) *ifuzz.Config {
 	case "arm64":
 		cfg.Mode = ifuzz.ModeLong64
 		cfg.Arch = ifuzz.ArchArm64
+	case "loong64":
+		cfg.Mode = ifuzz.ModeLong64
+		cfg.Arch = ifuzz.ArchLoong64
+		cfg.Priv = false
+		cfg.Exec = false
 	default:
 		return nil
 	}
@@ -609,6 +614,12 @@ func createIfuzzConfig(kind TextKind) *ifuzz.Config {
 		cfg.Arch = ifuzz.ArchRiscv64
 		// For riscv64, ifuzz currently has no pseudo-instructions
 		// and does not handle privileged instructions.
+		cfg.Priv = false
+		cfg.Exec = false
+	case TextLoong64:
+		cfg.Mode = ifuzz.ModeLong64
+		cfg.Arch = ifuzz.ArchLoong64
+		// The initial Loong64 slice has no pseudo or privileged instructions.
 		cfg.Priv = false
 		cfg.Exec = false
 	default:

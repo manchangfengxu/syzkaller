@@ -12,7 +12,7 @@ import (
 	"github.com/google/syzkaller/pkg/testutil"
 )
 
-var allArches = []string{ArchX86, ArchPowerPC, ArchArm64, ArchRiscv64}
+var allArches = []string{ArchX86, ArchPowerPC, ArchArm64, ArchRiscv64, ArchLoong64}
 
 func TestMode(t *testing.T) {
 	for _, arch := range allArches {
@@ -139,7 +139,7 @@ func testGenerate(t *testing.T, arch string) {
 				Exec: true,
 				Len:  repeat,
 			}
-			if arch == ArchRiscv64 {
+			if arch == ArchRiscv64 || arch == ArchLoong64 {
 				cfg.Priv = false
 				cfg.Exec = false
 			}

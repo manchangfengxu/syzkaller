@@ -13,6 +13,7 @@ const (
 	ArchPowerPC = "powerpc"
 	ArchArm64   = "arm64"
 	ArchRiscv64 = "riscv64"
+	ArchLoong64 = "loong64"
 )
 
 var Arches = make(map[string]InsnSet)

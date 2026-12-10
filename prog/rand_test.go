@@ -10,7 +10,33 @@ import (
 	"math/rand"
 	"slices"
 	"testing"
+
+	"github.com/google/syzkaller/pkg/ifuzz"
 )
+
+func TestLoong64IfuzzConfig(t *testing.T) {
+	target := &Target{
+		Arch:       "loong64",
+		DataOffset: 0x80000000,
+		NumPages:   16,
+		PageSize:   16 << 10,
+	}
+	cfg := createTargetIfuzzConfig(target)
+	if cfg == nil {
+		t.Fatal("loong64 target did not get an ifuzz config")
+	}
+	if cfg.Arch != ifuzz.ArchLoong64 || cfg.Mode != ifuzz.ModeLong64 {
+		t.Fatalf("unexpected target config: arch=%q mode=%v", cfg.Arch, cfg.Mode)
+	}
+	if cfg.Priv || cfg.Exec {
+		t.Fatalf("initial loong64 config enables unsupported instructions: priv=%v exec=%v", cfg.Priv, cfg.Exec)
+	}
+
+	cfg = createIfuzzConfig(TextLoong64)
+	if cfg.Arch != ifuzz.ArchLoong64 || cfg.Mode != ifuzz.ModeLong64 || cfg.Priv || cfg.Exec {
+		t.Fatalf("unexpected explicit text config: %+v", cfg)
+	}
+}
 
 func TestNotEscaping(t *testing.T) {
 	target, err := GetTarget("test", "64")
